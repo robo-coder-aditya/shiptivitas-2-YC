@@ -160,10 +160,78 @@ app.put('/api/v1/clients/:id', (req, res) => {
     //goes to the end of a new swimlane, hence adds 1 element
     newPriority = highestPriority+1;
   }
-  
 
+  //implementing the change by updating priority and status as required
 
-  return res.status(200).send(clients);
+  const updateClients = db.transaction(() => {
+    // 1. Reordering in the same swimlane
+    if(oldStatus === newStatus){
+      if(newPriority > oldPriority){
+        //moving down
+        db.prepare(`Update clients
+          set priority = priority-1
+          where status = ?
+          and priority > ?
+          and priority <= ?
+        `).run(oldStatus, oldPriority, newPriority);
+
+        db.prepare(`Update clients
+          set priority = ?
+          where id = ?
+        `).run(newPriority, id);
+      }
+      else if(newPriority < oldPriority){
+        //moving down
+        db.prepare(`Update clients
+          set priority = priority+1
+          where status = ?
+          and priority >= ?
+          and priority < ?
+        `).run(oldStatus, newPriority, oldPriority);
+
+        db.prepare(`Update clients
+          set priority = ?
+          where id = ?
+        `).run(newPriority, id);
+      }
+      else{
+        //no changes, do nothing
+      }
+    }
+
+    // 2. Cross swimlane reordering
+    else{
+      //move everyone in the old lane up the order once
+      db.prepare(`Update clients
+        set priority = priority -1
+        where status = ?
+        and priority > ?
+      `).run(oldStatus, oldPriority);
+
+      //move everyone in the new lane down the order once
+      db.prepare(`Update clients
+        set priority = priority + 1
+        where status = ?
+        and priority >= ?
+      `).run(newStatus, newPriority);
+
+      //update the moved client
+      db.prepare(`Update clients
+        set status = ?,
+        priority = ?
+        where id = ?
+      `).run(newStatus, newPriority, id);
+    }
+  })
+  try{
+    updateClients();
+  }
+  catch(err){
+    console.error(err);
+    return res.status(500).send("Server error");
+  }
+  let updatedClients = db.prepare(`Select * from clients`).all();
+  return res.status(200).send(updatedClients);
 });
 
 app.listen(3001);
