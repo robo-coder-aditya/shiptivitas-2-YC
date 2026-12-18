@@ -141,8 +141,26 @@ app.put('/api/v1/clients/:id', (req, res) => {
       return res.status(400).send(messageObj);
     }
   }
+  const oldStatus = client.status;
+  const oldPriority = client.priority;
 
-
+  const newStatus = status ? status : oldStatus;
+  let newPriority;
+  const result = db.prepare("Select MAX(priority) as maxPriority from clients where status = ?").get(newStatus);
+  const highestPriority = result.maxPriority;
+  if(priority !== undefined){
+    //priority is explicitly mentioned, hence this becomes the newPriority
+    newPriority = priority
+  }
+  else if(oldStatus === newStatus){
+    //goes to the end, but not highestPrioriy+1 because we're not adding any element, only reordering;
+    newPriority = oldPriority;
+  }
+  else{
+    //goes to the end of a new swimlane, hence adds 1 element
+    newPriority = highestPriority+1;
+  }
+  
 
 
   return res.status(200).send(clients);
